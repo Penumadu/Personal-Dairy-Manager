@@ -1,169 +1,274 @@
 'use client';
 
-import { useState } from 'react';
-import { Item } from '@/types';
+import { useMemo, useState } from 'react';
+import { Item, ItemType } from '@/types';
 import { ItemCard } from '@/components/items/ItemCard';
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay, getDay } from 'date-fns';
+import {
+  format,
+  startOfMonth,
+  endOfMonth,
+  eachDayOfInterval,
+  isSameDay,
+  getDay,
+} from 'date-fns';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { ScrollArea } from '@/components/ui/scroll-area';
+import { ChevronLeft, ChevronRight, Plus, Calendar as CalendarIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { formatDayKey, ITEM_TYPE_META, toDate } from '@/lib/items';
 
 interface CalendarViewProps {
   items: Item[];
+  onAddForDate?: (date: Date) => void;
+  onOpenDetail?: (item: Item) => void;
   onEdit?: (item: Item) => void;
-  onDelete: (id: string) => void;
+  onRequestDelete: (item: Item) => void;
   onToggleFavorite: (id: string, favorite: boolean) => void;
   onToggleArchive: (id: string, archived: boolean) => void;
+  onTagClick?: (tag: string) => void;
+  onSendReminder?: (item: Item) => Promise<void>;
 }
 
-/** Safely convert Firestore Timestamp or JS Date to JS Date */
-function toDate(value: unknown): Date {
-  if (!value) return new Date();
-  if (value instanceof Date) return value;
-  if (typeof (value as { toDate?: () => Date }).toDate === 'function') {
-    return (value as { toDate: () => Date }).toDate();
-  }
-  return new Date();
-}
+const WEEK_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const LEGEND_TYPES: ItemType[] = ['note', 'url', 'youtube', 'reminder'];
 
-const TYPE_COLORS: Record<string, string> = {
-  url:      'bg-blue-500',
-  note:     'bg-emerald-500',
-  youtube:  'bg-red-500',
-  reminder: 'bg-amber-500',
-};
-
-export function CalendarView({ items, onEdit, onDelete, onToggleFavorite, onToggleArchive }: CalendarViewProps) {
-  const [currentDate, setCurrentDate] = useState(new Date());
-  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+export function CalendarView({
+  items,
+  onAddForDate,
+  onOpenDetail,
+  onEdit,
+  onRequestDelete,
+  onToggleFavorite,
+  onToggleArchive,
+  onTagClick,
+  onSendReminder,
+}: CalendarViewProps) {
+  const [currentDate, setCurrentDate] = useState(() => new Date());
+  const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
 
   const monthStart = startOfMonth(currentDate);
   const monthEnd = endOfMonth(currentDate);
-  const days = eachDayOfInterval({ start: monthStart, end: monthEnd });
-
-  // Day of week for first day (0 = Sunday)
+  const days = useMemo(
+    () => eachDayOfInterval({ start: monthStart, end: monthEnd }),
+    [monthStart, monthEnd]
+  );
   const startDay = getDay(monthStart);
 
-  // Get items for selected date (safe toDate)
-  const selectedDateItems = selectedDate
-    ? items.filter(item => isSameDay(toDate(item.createdAt), selectedDate))
-    : [];
+  // Pre-index items by day key in O(N) once so rendering each calendar cell is O(1)
+  const itemsByDayKey = useMemo(() => {
+    const map = new Map<string, Item[]>();
+    const addToMap = (key: string, item: Item) => {
+      const list = map.get(key);
+      if (list) {
+        if (!list.some((existing) => existing.id === item.id)) {
+          list.push(item);
+        }
+      } else {
+        map.set(key, [item]);
+      }
+    };
 
-  const prevMonth = () => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1));
-  const nextMonth = () => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1));
+    for (const item of items) {
+      addToMap(formatDayKey(toDate(item.createdAt)), item);
+      if (item.type === 'reminder' && item.reminderDate) {
+        addToMap(formatDayKey(toDate(item.reminderDate)), item);
+      }
+    }
+    return map;
+  }, [items]);
 
-  const weekDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const selectedDayKey = formatDayKey(selectedDate);
+  const selectedDateItems = itemsByDayKey.get(selectedDayKey) ?? [];
+
+  const prevMonth = () =>
+    setCurrentDate((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1));
+  const nextMonth = () =>
+    setCurrentDate((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1));
+  const jumpToToday = () => {
+    const today = new Date();
+    setCurrentDate(today);
+    setSelectedDate(today);
+  };
 
   return (
-    <div className="space-y-4 animate-in-up">
-      {/* Calendar Header */}
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold">
-          {format(currentDate, 'MMMM yyyy')}
-        </h2>
-        <div className="flex gap-2">
-          <Button variant="outline" size="icon" onClick={prevMonth}>
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <Button variant="outline" size="icon" onClick={nextMonth}>
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
+    <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 items-start card-enter">
+      {/* Left: Month Grid */}
+      <Card className="rounded-2xl border-border/90 shadow-2xs py-0">
+        <CardContent className="p-4 sm:p-6 space-y-4">
+          {/* Calendar Header */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <h2 className="font-display text-2xl font-semibold tracking-tight">
+                {format(currentDate, 'MMMM yyyy')}
+              </h2>
+              <Button type="button" variant="outline" size="xs" onClick={jumpToToday}>
+                Today
+              </Button>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={prevMonth}
+                aria-label="Previous month"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={nextMonth}
+                aria-label="Next month"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
 
-      {/* Calendar Grid */}
-      <Card>
-        <CardContent className="p-4">
           {/* Week Days Header */}
-          <div className="grid grid-cols-7 gap-px mb-2">
-            {weekDays.map((day) => (
-              <div key={day} className="text-center text-xs font-medium text-muted-foreground py-2">
+          <div className="grid grid-cols-7 gap-1 border-b pb-2">
+            {WEEK_DAYS.map((day) => (
+              <div
+                key={day}
+                className="text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+              >
                 {day}
               </div>
             ))}
           </div>
 
           {/* Calendar Days */}
-          <div className="grid grid-cols-7 gap-1">
-            {/* Empty cells before month starts */}
+          <div className="grid grid-cols-7 gap-1.5">
             {Array.from({ length: startDay }).map((_, i) => (
               <div key={`empty-${i}`} className="aspect-square" />
             ))}
 
-            {/* Days of the month */}
             {days.map((day) => {
-              const dayItems = items.filter(item => isSameDay(toDate(item.createdAt), day));
+              const key = formatDayKey(day);
+              const dayItems = itemsByDayKey.get(key) ?? [];
               const hasItems = dayItems.length > 0;
               const isToday = isSameDay(day, new Date());
-              const isCurrentMonth = isSameMonth(day, currentDate);
+              const isSelected = isSameDay(day, selectedDate);
 
               return (
                 <button
-                  key={day.toISOString()}
-                  onClick={() => hasItems && setSelectedDate(day)}
+                  key={key}
+                  type="button"
+                  onClick={() => setSelectedDate(day)}
+                  aria-label={`${format(day, 'MMMM d, yyyy')}, ${dayItems.length} ${dayItems.length === 1 ? 'entry' : 'entries'}`}
+                  aria-pressed={isSelected}
                   className={cn(
-                    'aspect-square p-1 flex flex-col items-start justify-start rounded-lg transition-all text-left',
-                    !isCurrentMonth && 'opacity-30',
-                    isToday && 'bg-primary/10 ring-1 ring-primary/30',
-                    hasItems && 'hover:bg-muted cursor-pointer',
-                    !hasItems && 'cursor-default',
+                    'aspect-square p-1.5 sm:p-2 flex flex-col items-start justify-between rounded-xl transition-colors text-left border',
+                    isSelected
+                      ? 'bg-primary/12 border-primary text-foreground ring-1 ring-primary/30'
+                      : isToday
+                        ? 'bg-secondary/80 border-primary/40 text-foreground'
+                        : 'border-transparent hover:bg-secondary/70 hover:border-border/60'
                   )}
                 >
-                  <span className={cn(
-                    'text-xs font-medium leading-none',
-                    isToday && 'text-primary font-bold',
-                  )}>
+                  <span
+                    className={cn(
+                      'text-xs sm:text-sm font-mono leading-none',
+                      isToday && 'text-primary font-bold',
+                      isSelected && 'font-bold'
+                    )}
+                  >
                     {format(day, 'd')}
                   </span>
                   {hasItems && (
-                    <div className="flex flex-wrap gap-0.5 mt-1">
+                    <div className="flex flex-wrap items-center gap-1 w-full">
                       {dayItems.slice(0, 4).map((item) => (
-                        <div
+                        <span
                           key={item.id}
-                          className={cn('w-1.5 h-1.5 rounded-full', TYPE_COLORS[item.type] ?? 'bg-primary')}
+                          className={cn(
+                            'w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full',
+                            ITEM_TYPE_META[item.type]?.dotClass ?? 'bg-primary'
+                          )}
                         />
                       ))}
+                      {dayItems.length > 4 && (
+                        <span className="text-[9px] font-mono text-muted-foreground leading-none">
+                          +{dayItems.length - 4}
+                        </span>
+                      )}
                     </div>
                   )}
                 </button>
               );
             })}
           </div>
+
+          {/* Legend */}
+          <div className="flex flex-wrap items-center gap-4 pt-2 border-t text-xs text-muted-foreground">
+            {LEGEND_TYPES.map((type) => (
+              <span key={type} className="inline-flex items-center gap-1.5">
+                <span className={cn('w-2 h-2 rounded-full', ITEM_TYPE_META[type].dotClass)} />
+                {ITEM_TYPE_META[type].pluralLabel}
+              </span>
+            ))}
+          </div>
         </CardContent>
       </Card>
 
-      {/* Selected Date Items Dialog */}
-      <Dialog open={!!selectedDate} onOpenChange={(open) => !open && setSelectedDate(null)}>
-        <DialogContent className="max-w-2xl max-h-[80vh]">
-          <DialogHeader>
-            <DialogTitle>
-              {selectedDate ? format(selectedDate, 'EEEE, MMMM d, yyyy') : ''}
-            </DialogTitle>
-          </DialogHeader>
-          <ScrollArea className="max-h-[60vh] pr-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {selectedDateItems.map((item) => (
-                <ItemCard
-                  key={item.id}
-                  item={item}
-                  onEdit={onEdit}
-                  onDelete={onDelete}
-                  onToggleFavorite={onToggleFavorite}
-                  onToggleArchive={onToggleArchive}
-                />
-              ))}
+      {/* Right: Selected Day Inspector */}
+      <aside
+        aria-label="Selected day entries"
+        className="rounded-2xl border border-border/90 bg-card p-5 space-y-4 lg:sticky lg:top-6"
+      >
+        <div className="flex items-start justify-between gap-2 border-b pb-3">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              {isSameDay(selectedDate, new Date()) ? 'Today' : format(selectedDate, 'EEEE')}
+            </p>
+            <h3 className="font-display text-xl font-semibold tracking-tight">
+              {format(selectedDate, 'MMMM d, yyyy')}
+            </h3>
+          </div>
+          {onAddForDate && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => onAddForDate(selectedDate)}
+              className="gap-1 rounded-xl shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Remind
+            </Button>
+          )}
+        </div>
+
+        {selectedDateItems.length === 0 ? (
+          <div className="py-10 text-center space-y-2">
+            <div className="mx-auto h-10 w-10 rounded-xl bg-muted flex items-center justify-center text-muted-foreground">
+              <CalendarIcon className="h-5 w-5" />
             </div>
-          </ScrollArea>
-        </DialogContent>
-      </Dialog>
+            <p className="text-sm font-medium">No entries on this day</p>
+            <p className="text-xs text-muted-foreground">
+              Select a highlighted day or schedule a reminder for {format(selectedDate, 'MMM d')}.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+            {selectedDateItems.map((item, idx) => (
+              <ItemCard
+                key={item.id}
+                item={item}
+                index={idx}
+                onOpenDetail={onOpenDetail}
+                onEdit={onEdit}
+                onRequestDelete={onRequestDelete}
+                onToggleFavorite={onToggleFavorite}
+                onToggleArchive={onToggleArchive}
+                onTagClick={onTagClick}
+                onSendReminder={onSendReminder}
+              />
+            ))}
+          </div>
+        )}
+      </aside>
     </div>
   );
 }

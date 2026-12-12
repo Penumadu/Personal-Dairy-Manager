@@ -1,96 +1,135 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { ItemType, ItemFormData, Item } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
-import { CalendarIcon, X, Link2, FileText, Video, Bell } from 'lucide-react';
+import { CalendarIcon, X, Link2, FileText, Video, Bell, Globe } from 'lucide-react';
 import { format } from 'date-fns';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Timestamp } from 'firebase/firestore';
 import { cn } from '@/lib/utils';
+import {
+  extractYouTubeId,
+  getDomainFromUrl,
+  getYouTubeThumbnailUrl,
+  toDate,
+} from '@/lib/items';
 
 interface AddItemDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (data: ItemFormData) => Promise<void>;
-  /** When provided, the dialog pre-populates for editing */
   editingItem?: Item | null;
+  defaultType?: ItemType;
+  defaultReminderDate?: Date;
+  suggestedTags?: string[];
 }
 
 const typeOptions: { value: ItemType; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { value: 'note',     label: 'Note',     icon: FileText },
-  { value: 'url',      label: 'URL',      icon: Link2 },
-  { value: 'youtube',  label: 'YouTube',  icon: Video },
+  { value: 'note', label: 'Note', icon: FileText },
+  { value: 'url', label: 'Link', icon: Link2 },
+  { value: 'youtube', label: 'YouTube', icon: Video },
   { value: 'reminder', label: 'Reminder', icon: Bell },
 ];
 
-function extractYouTubeId(url: string): string | null {
-  const patterns = [
-    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([^&\s?]+)/,
-    /^([a-zA-Z0-9_-]{11})$/,
-  ];
-  for (const pattern of patterns) {
-    const match = url.match(pattern);
-    if (match) return match[1];
-  }
-  return null;
+export function AddItemDialog({
+  open,
+  onOpenChange,
+  onSubmit,
+  editingItem,
+  defaultType = 'note',
+  defaultReminderDate,
+  suggestedTags = [],
+}: AddItemDialogProps) {
+  const formKey = editingItem
+    ? `edit-${editingItem.id}-${open}`
+    : `new-${defaultType}-${defaultReminderDate?.getTime() ?? 'none'}-${open}`;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-[540px] max-h-[90vh] overflow-y-auto p-6">
+        {open && (
+          <AddItemForm
+            key={formKey}
+            editingItem={editingItem}
+            defaultType={defaultType}
+            defaultReminderDate={defaultReminderDate}
+            suggestedTags={suggestedTags}
+            onSubmit={onSubmit}
+            onCancel={() => onOpenChange(false)}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
 }
 
-export function AddItemDialog({ open, onOpenChange, onSubmit, editingItem }: AddItemDialogProps) {
-  const isEditing = !!editingItem;
+interface AddItemFormProps {
+  editingItem?: Item | null;
+  defaultType: ItemType;
+  defaultReminderDate?: Date;
+  suggestedTags: string[];
+  onSubmit: (data: ItemFormData) => Promise<void>;
+  onCancel: () => void;
+}
 
-  const [type, setType] = useState<ItemType>('note');
-  const [title, setTitle] = useState('');
-  const [content, setContent] = useState('');
-  const [tags, setTags] = useState<string[]>([]);
+function AddItemForm({
+  editingItem,
+  defaultType,
+  defaultReminderDate,
+  suggestedTags,
+  onSubmit,
+  onCancel,
+}: AddItemFormProps) {
+  const isEditing = Boolean(editingItem);
+
+  const [type, setType] = useState<ItemType>(editingItem?.type ?? defaultType);
+  const [title, setTitle] = useState(editingItem?.title ?? '');
+  const [content, setContent] = useState(editingItem?.content ?? '');
+  const [tags, setTags] = useState<string[]>(editingItem?.tags ?? []);
   const [tagInput, setTagInput] = useState('');
-  const [reminderDate, setReminderDate] = useState<Date | undefined>();
-  const [reminderPhone, setReminderPhone] = useState('');
-  const [reminderEmail, setReminderEmail] = useState('');
+  const [reminderDate, setReminderDate] = useState<Date | undefined>(() => {
+    if (editingItem?.reminderDate) return toDate(editingItem.reminderDate);
+    return defaultReminderDate;
+  });
+  const [reminderPhone, setReminderPhone] = useState(editingItem?.reminderPhone ?? '');
+  const [reminderEmail, setReminderEmail] = useState(editingItem?.reminderEmail ?? '');
   const [loading, setLoading] = useState(false);
 
-  // Pre-populate when editing
-  useEffect(() => {
-    if (editingItem) {
-      setType(editingItem.type);
-      setTitle(editingItem.title);
-      setContent(editingItem.content);
-      setTags(editingItem.tags ?? []);
-      setReminderDate(
-        editingItem.reminderDate
-          ? (typeof editingItem.reminderDate.toDate === 'function'
-              ? editingItem.reminderDate.toDate()
-              : new Date())
-          : undefined
-      );
-      setReminderPhone(editingItem.reminderPhone ?? '');
-      setReminderEmail(editingItem.reminderEmail ?? '');
-    } else {
-      resetForm();
+  const youtubePreviewThumb = type === 'youtube' && content ? getYouTubeThumbnailUrl(content) : null;
+  const urlPreviewDomain = type === 'url' && content ? getDomainFromUrl(content) : null;
+
+  const availableSuggestions = suggestedTags.filter((t) => !tags.includes(t)).slice(0, 6);
+
+  const addTag = (rawValue?: string) => {
+    const trimmed = (rawValue ?? tagInput).trim().replace(/^#/, '');
+    if (trimmed && !tags.includes(trimmed)) {
+      setTags((prev) => [...prev, trimmed]);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingItem, open]);
+    if (!rawValue) setTagInput('');
+  };
+
+  const removeTag = (tag: string) => {
+    setTags((prev) => prev.filter((t) => t !== tag));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
 
     try {
-      const metadata: ItemFormData['metadata'] = {};
+      const metadata: NonNullable<ItemFormData['metadata']> = {};
 
       if (type === 'url' && content) {
-        try {
-          const url = new URL(content);
-          metadata.domain = url.hostname;
-        } catch { /* ignore invalid URL */ }
+        const domain = getDomainFromUrl(content);
+        if (domain) metadata.domain = domain;
       }
 
       if (type === 'youtube' && content) {
@@ -102,220 +141,275 @@ export function AddItemDialog({ open, onOpenChange, onSubmit, editingItem }: Add
 
       const data: Partial<ItemFormData> = {
         type,
-        title,
-        content,
+        title: title.trim(),
+        content: content.trim(),
         tags,
       };
 
-      if (reminderDate) data.reminderDate = Timestamp.fromDate(reminderDate);
-      if (reminderPhone) data.reminderPhone = reminderPhone;
-      if (reminderEmail) data.reminderEmail = reminderEmail;
-      if (Object.keys(metadata).length) data.metadata = metadata;
+      if (type === 'reminder') {
+        if (reminderDate) data.reminderDate = Timestamp.fromDate(reminderDate);
+        if (reminderPhone.trim()) data.reminderPhone = reminderPhone.trim();
+        if (reminderEmail.trim()) data.reminderEmail = reminderEmail.trim();
+      }
+      if (Object.keys(metadata).length > 0) {
+        data.metadata = metadata;
+      }
 
       await onSubmit(data as ItemFormData);
-      if (!isEditing) resetForm();
-      onOpenChange(false);
+      onCancel();
     } finally {
       setLoading(false);
     }
   };
 
-  const resetForm = () => {
-    setType('note');
-    setTitle('');
-    setContent('');
-    setTags([]);
-    setTagInput('');
-    setReminderDate(undefined);
-    setReminderPhone('');
-    setReminderEmail('');
-  };
-
-  const addTag = () => {
-    const trimmed = tagInput.trim();
-    if (trimmed && !tags.includes(trimmed)) {
-      setTags([...tags, trimmed]);
-      setTagInput('');
-    }
-  };
-
-  const removeTag = (tag: string) => setTags(tags.filter(t => t !== tag));
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[520px] max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="font-sans text-2xl font-bold tracking-tight">
-            {isEditing ? 'Edit Item' : 'Add New Item'}
-          </DialogTitle>
-          <DialogDescription>
-            {isEditing ? 'Update the details of your saved item.' : 'Save a note, URL, video, or reminder to your dairy.'}
-          </DialogDescription>
-        </DialogHeader>
+    <>
+      <DialogHeader className="space-y-1">
+        <DialogTitle className="font-display text-2xl font-semibold tracking-tight">
+          {isEditing ? 'Edit Entry' : 'New Archive Entry'}
+        </DialogTitle>
+        <DialogDescription>
+          {isEditing
+            ? 'Update the details of your saved entry.'
+            : 'Capture a note, bookmark, YouTube video, or reminder.'}
+        </DialogDescription>
+      </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Type Selector — pill buttons */}
-          <div className="space-y-2">
-            <Label>Type</Label>
-            <div className="flex gap-2 flex-wrap">
-              {typeOptions.map((opt) => {
-                const TypeIcon = opt.icon;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setType(opt.value)}
-                    className={cn(
-                      'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium border transition-all',
-                      type === opt.value
-                        ? 'bg-primary text-primary-foreground border-primary shadow-sm'
-                        : 'bg-muted text-muted-foreground border-transparent hover:border-border'
-                    )}
-                  >
-                    <TypeIcon className="h-3.5 w-3.5" />
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+      <form onSubmit={handleSubmit} className="space-y-4 mt-2">
+        {/* Type Selector */}
+        <div className="space-y-2">
+          <Label>Entry Type</Label>
+          <div className="grid grid-cols-4 gap-2">
+            {typeOptions.map((opt) => {
+              const TypeIcon = opt.icon;
+              const selected = type === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setType(opt.value)}
+                  aria-pressed={selected}
+                  className={cn(
+                    'flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-colors',
+                    selected
+                      ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                      : 'bg-secondary/60 text-muted-foreground border-transparent hover:border-border hover:text-foreground'
+                  )}
+                >
+                  <TypeIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
+        </div>
 
-          {/* Title */}
-          <div className="space-y-2">
-            <Label htmlFor="title">Title</Label>
-            <Input
-              id="title"
-              placeholder="Give it a name…"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
+        {/* Title */}
+        <div className="space-y-1.5">
+          <Label htmlFor="entry-title">Title</Label>
+          <Input
+            id="entry-title"
+            placeholder="Give it a clear, memorable title…"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            required
+          />
+        </div>
+
+        {/* Content */}
+        <div className="space-y-1.5">
+          <Label htmlFor="entry-content">
+            {type === 'note'
+              ? 'Note'
+              : type === 'url'
+                ? 'URL'
+                : type === 'youtube'
+                  ? 'YouTube URL or Video ID'
+                  : 'Reminder Details'}
+          </Label>
+          {type === 'note' ? (
+            <Textarea
+              id="entry-content"
+              placeholder="Write your thoughts, snippets, or reflections…"
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              rows={5}
               required
             />
-          </div>
+          ) : (
+            <Input
+              id="entry-content"
+              type={type === 'url' ? 'url' : 'text'}
+              placeholder={
+                type === 'url'
+                  ? 'https://example.com/article'
+                  : type === 'youtube'
+                    ? 'https://youtube.com/watch?v=…'
+                    : 'What do you want to be reminded about?'
+              }
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              required
+            />
+          )}
 
-          {/* Content — varies by type */}
-          <div className="space-y-2">
-            <Label htmlFor="content">
-              {type === 'note' ? 'Content' : type === 'url' ? 'URL' : type === 'youtube' ? 'YouTube URL' : 'Reminder Details'}
-            </Label>
-            {type === 'note' ? (
-              <Textarea
-                id="content"
-                placeholder="Write your note…"
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                rows={5}
-                required
-              />
-            ) : (
-              <Input
-                id="content"
-                type={type === 'url' || type === 'youtube' ? 'url' : 'text'}
-                placeholder={
-                  type === 'url' ? 'https://…' :
-                  type === 'youtube' ? 'https://youtube.com/watch?v=…' :
-                  'What to remember…'
-                }
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                required
-              />
-            )}
-          </div>
-
-          {/* Tags */}
-          <div className="space-y-2">
-            <Label>Tags</Label>
-            <div className="flex gap-2">
-              <Input
-                placeholder="Add a tag…"
-                value={tagInput}
-                onChange={(e) => setTagInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') { e.preventDefault(); addTag(); }
-                }}
-              />
-              <Button type="button" variant="outline" onClick={addTag}>Add</Button>
+          {/* Live previews for URL & YouTube */}
+          {urlPreviewDomain && (
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground pt-1">
+              <Globe className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+              <span>Domain detected:</span>
+              <span className="font-mono text-foreground">{urlPreviewDomain}</span>
             </div>
-            {tags.length > 0 && (
-              <div className="flex flex-wrap gap-2 mt-2">
-                {tags.map((tag) => (
-                  <Badge key={tag} variant="secondary" className="gap-1">
-                    {tag}
-                    <button type="button" onClick={() => removeTag(tag)} className="ml-1 hover:text-destructive">
-                      <X className="h-3 w-3" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-            )}
+          )}
+
+          {youtubePreviewThumb && (
+            <div className="mt-2 rounded-xl overflow-hidden border bg-muted aspect-video max-h-40">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={youtubePreviewThumb}
+                alt="YouTube video preview"
+                width={320}
+                height={180}
+                className="w-full h-full object-cover"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Tags */}
+        <div className="space-y-2">
+          <Label htmlFor="entry-tags">Tags</Label>
+          <div className="flex gap-2">
+            <Input
+              id="entry-tags"
+              placeholder="Add tag and press Enter or comma…"
+              value={tagInput}
+              onChange={(e) => setTagInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ',') {
+                  e.preventDefault();
+                  addTag();
+                }
+              }}
+            />
+            <Button type="button" variant="outline" onClick={() => addTag()}>
+              Add
+            </Button>
           </div>
+          {tags.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {tags.map((tag) => (
+                <Badge key={tag} variant="secondary" className="gap-1 pr-1">
+                  #{tag}
+                  <button
+                    type="button"
+                    onClick={() => removeTag(tag)}
+                    aria-label={`Remove tag ${tag}`}
+                    className="ml-0.5 rounded-full p-0.5 hover:text-destructive"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              ))}
+            </div>
+          )}
+          {availableSuggestions.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-[11px] text-muted-foreground">Quick add:</span>
+              {availableSuggestions.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => addTag(tag)}
+                  className="text-[11px] px-2 py-0.5 rounded-md border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-foreground/30 transition-colors"
+                >
+                  +{tag}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
-          {/* Reminder Settings */}
-          {type === 'reminder' && (
-            <>
-              <Separator />
-              <div className="space-y-4">
-                <Label className="text-sm font-semibold">Reminder Settings</Label>
+        {/* Reminder Settings */}
+        {type === 'reminder' && (
+          <>
+            <Separator />
+            <div className="space-y-3.5">
+              <p className="text-sm font-semibold">Reminder Schedule & Delivery</p>
 
-                <div className="space-y-2">
-                  <Label htmlFor="reminder-date">Date</Label>
-                  <Popover>
-                    <PopoverTrigger
-                      render={
-                        <Button
-                          variant="outline"
-                          className={cn('w-full justify-start text-left font-normal', !reminderDate && 'text-muted-foreground')}
-                        >
-                          <CalendarIcon className="mr-2 h-4 w-4" />
-                          {reminderDate ? format(reminderDate, 'PPP') : 'Pick a date'}
-                        </Button>
-                      }
+              <div className="space-y-1.5">
+                <Label htmlFor="reminder-date">Target Date</Label>
+                <Popover>
+                  <PopoverTrigger
+                    render={
+                      <Button
+                        id="reminder-date"
+                        type="button"
+                        variant="outline"
+                        className={cn(
+                          'w-full justify-start text-left font-normal',
+                          !reminderDate && 'text-muted-foreground'
+                        )}
+                      >
+                        <CalendarIcon className="mr-2 h-4 w-4" />
+                        {reminderDate ? format(reminderDate, 'PPP') : 'Pick a date'}
+                      </Button>
+                    }
+                  />
+                  <PopoverContent className="w-auto p-0" align="start">
+                    <Calendar
+                      mode="single"
+                      selected={reminderDate}
+                      onSelect={setReminderDate}
                     />
-                    <PopoverContent className="w-auto p-0">
-                      <Calendar
-                        mode="single"
-                        selected={reminderDate}
-                        onSelect={setReminderDate}
-                      />
-                    </PopoverContent>
-                  </Popover>
-                </div>
+                  </PopoverContent>
+                </Popover>
+              </div>
 
-                <div className="space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
                   <Label htmlFor="reminder-email">Email (optional)</Label>
                   <Input
                     id="reminder-email"
                     type="email"
+                    autoComplete="email"
                     placeholder="you@example.com"
                     value={reminderEmail}
                     onChange={(e) => setReminderEmail(e.target.value)}
                   />
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="reminder-phone">Phone (optional)</Label>
+                <div className="space-y-1.5">
+                  <Label htmlFor="reminder-phone">SMS Phone (optional)</Label>
                   <Input
                     id="reminder-phone"
                     type="tel"
-                    placeholder="+1234567890"
+                    autoComplete="tel"
+                    placeholder="+1 555 123 4567"
                     value={reminderPhone}
                     onChange={(e) => setReminderPhone(e.target.value)}
                   />
                 </div>
               </div>
-            </>
-          )}
+            </div>
+          </>
+        )}
 
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={loading}>
-              {loading ? (isEditing ? 'Updating…' : 'Saving…') : (isEditing ? 'Update Item' : 'Save Item')}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <DialogFooter className="-mx-6 -mb-6 mt-4 px-6 py-4">
+          <Button type="button" variant="outline" onClick={onCancel} disabled={loading}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={loading}>
+            {loading
+              ? isEditing
+                ? 'Updating…'
+                : 'Saving…'
+              : isEditing
+                ? 'Update Entry'
+                : 'Save Entry'}
+          </Button>
+        </DialogFooter>
+      </form>
+    </>
   );
 }

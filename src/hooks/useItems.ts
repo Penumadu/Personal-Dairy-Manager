@@ -1,115 +1,165 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { Item, ItemType } from '@/types';
-import { getItems, createItem, updateItem, deleteItem, toggleFavorite, toggleArchive } from '@/lib/firestore';
+import { useState, useEffect, useCallback } from 'react';
+import { Item, ItemFormData } from '@/types';
+import {
+  subscribeToItems,
+  createItem,
+  updateItem,
+  deleteItem,
+  toggleFavorite,
+  toggleArchive,
+  markReminderSent,
+} from '@/lib/firestore';
 import { toast } from 'sonner';
 
-interface UseItemsOptions {
-  type?: ItemType;
-  archived?: boolean;
-  favorite?: boolean;
-  search?: string;
-  tags?: string[];
+interface ItemsSnapshotState {
+  loadedUserId: string | null;
+  items: Item[];
 }
 
-export function useItems(userId: string | null, options?: UseItemsOptions) {
-  const [items, setItems] = useState<Item[]>([]);
-  const [loading, setLoading] = useState(true);
-  const mountedRef = useRef(true);
-
-  // Destructure to primitives so dependency arrays are stable
-  const type = options?.type;
-  const archived = options?.archived;
-  const favorite = options?.favorite;
-  const search = options?.search;
-  const tagsKey = options?.tags?.join(',');
+export function useItems(userId: string | null) {
+  const [state, setState] = useState<ItemsSnapshotState>({
+    loadedUserId: null,
+    items: [],
+  });
 
   useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
-
-  const fetchItems = useCallback(async () => {
-    if (!userId) {
-      if (mountedRef.current) { setItems([]); setLoading(false); }
-      return;
-    }
-    if (mountedRef.current) setLoading(true);
-    try {
-      const data = await getItems(userId, { type, archived, favorite, search, tags: tagsKey ? tagsKey.split(',') : undefined });
-      if (mountedRef.current) setItems(data);
-    } catch (error) {
-      console.error('Error fetching items:', error);
-      if (mountedRef.current) toast.error('Failed to load items');
-    } finally {
-      if (mountedRef.current) setLoading(false);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, type, archived, favorite, search, tagsKey]);
-
-  useEffect(() => {
-    fetchItems();
-  }, [fetchItems]);
-
-  const addItem = async (data: Omit<Item, 'id' | 'userId' | 'createdAt' | 'updatedAt' | 'favorite' | 'archived' | 'reminderSent'>) => {
     if (!userId) return;
-    try {
-      await createItem(userId, data);
-      // Re-fetch so we get proper Firestore Timestamps back
-      await fetchItems();
-      toast.success('Item saved!');
-    } catch (error) {
-      console.error('Error adding item:', error);
-      toast.error('Failed to save item');
-    }
-  };
 
-  const editItem = async (itemId: string, data: Partial<Omit<Item, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => {
-    if (!userId) return;
-    try {
-      await updateItem(userId, itemId, data);
-      // Re-fetch to get fresh data
-      await fetchItems();
-      toast.success('Item updated!');
-    } catch (error) {
-      console.error('Error updating item:', error);
-      toast.error('Failed to update item');
-    }
-  };
+    let active = true;
+    const unsubscribe = subscribeToItems(
+      userId,
+      (nextItems) => {
+        if (active) {
+          setState({ loadedUserId: userId, items: nextItems });
+        }
+      },
+      (error) => {
+        console.error('Error subscribing to items:', error);
+        if (active) {
+          setState((prev) => ({
+            loadedUserId: userId,
+            items: prev.loadedUserId === userId ? prev.items : [],
+          }));
+          toast.error('Failed to sync items');
+        }
+      }
+    );
 
-  const removeItem = async (itemId: string) => {
-    if (!userId) return;
-    try {
-      await deleteItem(userId, itemId);
-      setItems(prev => prev.filter(item => item.id !== itemId));
-      toast.success('Item deleted');
-    } catch (error) {
-      console.error('Error deleting item:', error);
-      toast.error('Failed to delete item');
-    }
-  };
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [userId]);
 
-  const toggleItemFavorite = async (itemId: string, fav: boolean) => {
-    if (!userId) return;
-    try {
-      await toggleFavorite(userId, itemId, fav);
-      setItems(prev => prev.map(item => item.id === itemId ? { ...item, favorite: fav } : item));
-    } catch (error) {
-      console.error('Error toggling favorite:', error);
-      toast.error('Failed to update favorite');
-    }
-  };
+  const loading = Boolean(userId) && state.loadedUserId !== userId;
+  const items = userId && state.loadedUserId === userId ? state.items : [];
 
-  const toggleItemArchive = async (itemId: string, arc: boolean) => {
-    if (!userId) return;
-    try {
-      await toggleArchive(userId, itemId, arc);
-      setItems(prev => prev.filter(item => item.id !== itemId));
-      toast.success(arc ? 'Item archived' : 'Item restored');
-    } catch (error) {
-      console.error('Error toggling archive:', error);
-      toast.error('Failed to update archive status');
-    }
-  };
+  const addItem = useCallback(
+    async (data: ItemFormData) => {
+      if (!userId) return;
+      try {
+        await createItem(userId, data);
+        toast.success('Entry saved');
+      } catch (error) {
+        console.error('Error adding item:', error);
+        toast.error('Failed to save entry');
+        throw error;
+      }
+    },
+    [userId]
+  );
+
+  const editItem = useCallback(
+    async (itemId: string, data: Partial<Item>) => {
+      if (!userId) return;
+      try {
+        await updateItem(userId, itemId, data);
+        toast.success('Entry updated');
+      } catch (error) {
+        console.error('Error updating item:', error);
+        toast.error('Failed to update entry');
+        throw error;
+      }
+    },
+    [userId]
+  );
+
+  const removeItem = useCallback(
+    async (itemId: string) => {
+      if (!userId) return;
+      try {
+        await deleteItem(userId, itemId);
+        toast.success('Entry deleted');
+      } catch (error) {
+        console.error('Error deleting item:', error);
+        toast.error('Failed to delete entry');
+        throw error;
+      }
+    },
+    [userId]
+  );
+
+  const toggleItemFavorite = useCallback(
+    async (itemId: string, fav: boolean) => {
+      if (!userId) return;
+      try {
+        await toggleFavorite(userId, itemId, fav);
+      } catch (error) {
+        console.error('Error toggling favorite:', error);
+        toast.error('Failed to update favorite');
+      }
+    },
+    [userId]
+  );
+
+  const toggleItemArchive = useCallback(
+    async (itemId: string, arc: boolean) => {
+      if (!userId) return;
+      try {
+        await toggleArchive(userId, itemId, arc);
+        toast.success(arc ? 'Moved to archive' : 'Restored to library');
+      } catch (error) {
+        console.error('Error toggling archive:', error);
+        toast.error('Failed to update archive status');
+      }
+    },
+    [userId]
+  );
+
+  const sendReminderNow = useCallback(
+    async (item: Item) => {
+      if (!userId) return;
+      if (!item.reminderEmail && !item.reminderPhone) {
+        toast.error('Add an email or phone number to this reminder first');
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/reminders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phone: item.reminderPhone,
+            email: item.reminderEmail,
+            title: item.title,
+            content: item.content,
+          }),
+        });
+        const result = await res.json();
+        if (!res.ok || !result.success) {
+          const msg = Array.isArray(result.errors) ? result.errors.join('; ') : 'Failed to send reminder';
+          toast.error(msg);
+          return;
+        }
+        await markReminderSent(userId, item.id);
+        toast.success('Reminder sent!');
+      } catch (error) {
+        console.error('Error sending reminder:', error);
+        toast.error('Failed to send reminder');
+      }
+    },
+    [userId]
+  );
 
   return {
     items,
@@ -119,6 +169,6 @@ export function useItems(userId: string | null, options?: UseItemsOptions) {
     removeItem,
     toggleItemFavorite,
     toggleItemArchive,
-    refresh: fetchItems,
+    sendReminderNow,
   };
 }

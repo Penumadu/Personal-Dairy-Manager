@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Item } from '@/types';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -12,14 +12,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { format } from 'date-fns';
 import {
   Link2,
@@ -32,216 +24,495 @@ import {
   MoreVertical,
   ExternalLink,
   ArchiveRestore,
+  Copy,
+  Check,
+  Send,
+  Pencil,
+  Mail,
+  Phone,
+  Play,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import {
+  toDate,
+  getSafeHttpUrl,
+  getYouTubeWatchUrl,
+  getYouTubeThumbnailUrl,
+  getDomainFromUrl,
+  getReminderStatus,
+  ITEM_TYPE_META,
+} from '@/lib/items';
 
-interface ItemCardProps {
+export interface ItemCardProps {
   item: Item;
+  index?: number;
+  layout?: 'grid' | 'compact';
+  onOpenDetail?: (item: Item) => void;
   onEdit?: (item: Item) => void;
-  onDelete: (id: string) => void;
+  onRequestDelete: (item: Item) => void;
   onToggleFavorite: (id: string, favorite: boolean) => void;
   onToggleArchive: (id: string, archived: boolean) => void;
+  onTagClick?: (tag: string) => void;
+  onSendReminder?: (item: Item) => Promise<void>;
 }
 
-const typeConfig = {
-  url:      { icon: Link2,     color: 'text-blue-500',   pill: 'type-pill-url',      label: 'URL' },
-  note:     { icon: FileText,  color: 'text-emerald-500', pill: 'type-pill-note',     label: 'Note' },
-  youtube:  { icon: Video,     color: 'text-red-500',     pill: 'type-pill-youtube',  label: 'YouTube' },
-  reminder: { icon: Bell,      color: 'text-amber-500',   pill: 'type-pill-reminder', label: 'Reminder' },
+const TYPE_ICONS = {
+  url: Link2,
+  note: FileText,
+  youtube: Video,
+  reminder: Bell,
 };
 
-/** Safely convert Firestore Timestamp or JS Date to JS Date */
-function toDate(value: unknown): Date {
-  if (!value) return new Date();
-  if (value instanceof Date) return value;
-  if (typeof (value as { toDate?: () => Date }).toDate === 'function') {
-    return (value as { toDate: () => Date }).toDate();
+const REMINDER_BADGE_STYLES = {
+  sent: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
+  today: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35',
+  overdue: 'bg-destructive/12 text-destructive border-destructive/30',
+  upcoming: 'bg-muted text-muted-foreground border-border',
+};
+
+const REMINDER_STATUS_LABEL = {
+  sent: 'Sent',
+  today: 'Due today',
+  overdue: 'Overdue',
+  upcoming: 'Scheduled',
+};
+
+export const ItemCard = memo(function ItemCard({
+  item,
+  index = 0,
+  layout = 'grid',
+  onOpenDetail,
+  onEdit,
+  onRequestDelete,
+  onToggleFavorite,
+  onToggleArchive,
+  onTagClick,
+  onSendReminder,
+}: ItemCardProps) {
+  const [copied, setCopied] = useState(false);
+  const [sending, setSending] = useState(false);
+
+  const meta = ITEM_TYPE_META[item.type];
+  const Icon = TYPE_ICONS[item.type];
+
+  const externalUrl =
+    item.type === 'youtube'
+      ? getYouTubeWatchUrl(item.content)
+      : item.type === 'url'
+        ? getSafeHttpUrl(item.content)
+        : null;
+
+  const domain =
+    item.type === 'url'
+      ? item.metadata?.domain || getDomainFromUrl(item.content)
+      : item.type === 'youtube'
+        ? 'youtube.com'
+        : null;
+
+  const thumbnail =
+    item.type === 'youtube'
+      ? item.metadata?.thumbnail || getYouTubeThumbnailUrl(item.content)
+      : null;
+
+  const reminderStatus = getReminderStatus(item);
+
+  const handleCopyUrl = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!externalUrl) return;
+    try {
+      await navigator.clipboard.writeText(externalUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      /* clipboard permission denied */
+    }
+  };
+
+  const handleSendReminder = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!onSendReminder || sending) return;
+    setSending(true);
+    try {
+      await onSendReminder(item);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleCardKeyDown = (e: React.KeyboardEvent) => {
+    if (!onOpenDetail) return;
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onOpenDetail(item);
+    }
+  };
+
+  if (layout === 'compact') {
+    return (
+      <article
+        className={cn(
+          'group flex items-center gap-3 px-4 py-3 rounded-xl border bg-card card-hover border-l-4',
+          meta.accentBorderClass,
+          item.favorite && 'ring-1 ring-primary/35',
+          index >= 10 && 'card-deferred'
+        )}
+      >
+        <span className={cn('shrink-0 p-2 rounded-lg', meta.pillClass)} aria-hidden="true">
+          <Icon className="h-4 w-4" />
+        </span>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => onOpenDetail?.(item)}
+              className="font-display font-semibold text-base tracking-tight truncate text-left hover:text-primary transition-colors"
+            >
+              {item.title}
+            </button>
+            {domain && (
+              <span className="hidden sm:inline-block font-mono text-[11px] text-muted-foreground shrink-0">
+                {domain}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground truncate mt-0.5">{item.content}</p>
+        </div>
+
+        <div className="hidden md:flex items-center gap-1.5 shrink-0">
+          {item.tags.slice(0, 2).map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => onTagClick?.(tag)}
+              className="text-[11px] px-2 py-0.5 rounded-md bg-secondary text-secondary-foreground hover:bg-primary/15 transition-colors"
+            >
+              #{tag}
+            </button>
+          ))}
+        </div>
+
+        <time
+          dateTime={toDate(item.createdAt).toISOString()}
+          className="hidden sm:block font-mono text-[11px] text-muted-foreground shrink-0"
+        >
+          {format(toDate(item.createdAt), 'MMM d')}
+        </time>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {externalUrl && (
+            <a
+              href={externalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open ${item.title} in new tab`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={cn(
+              'h-8 w-8',
+              item.favorite ? 'text-amber-500' : 'text-muted-foreground hover:text-foreground'
+            )}
+            onClick={() => onToggleFavorite(item.id, !item.favorite)}
+            aria-label={item.favorite ? `Remove ${item.title} from favorites` : `Favorite ${item.title}`}
+            aria-pressed={item.favorite}
+          >
+            <Star className={cn('h-3.5 w-3.5', item.favorite && 'fill-amber-500')} />
+          </Button>
+          <CardActionsMenu
+            item={item}
+            onEdit={onEdit}
+            onToggleArchive={onToggleArchive}
+            onRequestDelete={onRequestDelete}
+          />
+        </div>
+      </article>
+    );
   }
-  return new Date();
-}
-
-export function ItemCard({ item, onEdit, onDelete, onToggleFavorite, onToggleArchive }: ItemCardProps) {
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-
-  const cfg = typeConfig[item.type];
-  const Icon = cfg.icon;
-
-  const handleContentClick = () => {
-    if (item.type === 'url' && item.content) {
-      window.open(item.content, '_blank');
-    } else if (item.type === 'youtube' && item.content) {
-      const videoId = extractYouTubeId(item.content);
-      if (videoId) window.open(`https://youtube.com/watch?v=${videoId}`, '_blank');
-    }
-  };
-
-  const extractYouTubeId = (url: string): string | null => {
-    const patterns = [
-      /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([^&\s?]+)/,
-      /^([a-zA-Z0-9_-]{11})$/,
-    ];
-    for (const pattern of patterns) {
-      const match = url.match(pattern);
-      if (match) return match[1];
-    }
-    return null;
-  };
-
-  const handleDelete = async () => {
-    setDeleting(true);
-    await onDelete(item.id);
-    setDeleting(false);
-    setShowDeleteConfirm(false);
-  };
 
   return (
-    <>
-      <Card className={cn(
-        'group relative flex flex-col card-hover border bg-card overflow-hidden shadow-sm',
-        item.favorite && 'ring-1 ring-primary border-primary/50',
-      )}>
-        <CardHeader className="pb-3 pt-5 px-5">
+    <article
+      onClick={() => onOpenDetail?.(item)}
+      onKeyDown={handleCardKeyDown}
+      tabIndex={onOpenDetail ? 0 : undefined}
+      role={onOpenDetail ? 'button' : undefined}
+      aria-label={onOpenDetail ? `Open entry: ${item.title}` : undefined}
+      className={cn(
+        'h-full outline-none rounded-2xl focus-visible:ring-2 focus-visible:ring-ring',
+        index >= 6 && 'card-deferred'
+      )}
+    >
+      <Card
+        className={cn(
+          'group relative h-full flex flex-col card-hover border border-border/90 bg-card overflow-hidden shadow-2xs rounded-2xl border-l-4 py-0 gap-0',
+          meta.accentBorderClass,
+          item.favorite && 'ring-1 ring-primary/35 border-primary/40',
+          onOpenDetail && 'cursor-pointer'
+        )}
+      >
+        <CardHeader className="pb-2.5 pt-4 px-5">
           <div className="flex items-start justify-between gap-2">
-            <div className="flex items-start gap-2 flex-1 min-w-0">
-              <span className={cn('mt-0.5 shrink-0 p-1.5 rounded-md', cfg.pill)}>
-                <Icon className="h-3.5 w-3.5" />
+            <div className="flex items-center gap-2 min-w-0">
+              <span className={cn('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0', meta.pillClass)}>
+                <Icon className="h-3 w-3" />
+                {meta.label}
               </span>
-              <div className="min-w-0">
-                <h3 className="font-display font-bold leading-tight truncate text-xl tracking-tight">{item.title}</h3>
-                <p className="text-xs font-semibold text-muted-foreground mt-1 opacity-80">
-                  {format(toDate(item.createdAt), 'MMM d, yyyy')}
-                </p>
-              </div>
+              <time
+                dateTime={toDate(item.createdAt).toISOString()}
+                className="font-mono text-[11px] text-muted-foreground truncate"
+              >
+                {format(toDate(item.createdAt), 'MMM d, yyyy')}
+              </time>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              {/* Quick-favorite button */}
+            <div
+              className="flex items-center gap-0.5 shrink-0 -mr-1.5 -mt-1"
+              onClick={(e) => e.stopPropagation()}
+            >
               <Button
+                type="button"
                 variant="ghost"
                 size="icon"
                 className={cn(
-                  'h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity',
-                  item.favorite && 'opacity-100 text-amber-500'
+                  'h-7 w-7 rounded-lg transition-opacity',
+                  item.favorite
+                    ? 'opacity-100 text-amber-500'
+                    : 'opacity-70 sm:opacity-50 group-hover:opacity-100 group-focus-within:opacity-100 text-muted-foreground hover:text-foreground'
                 )}
                 onClick={() => onToggleFavorite(item.id, !item.favorite)}
-                title={item.favorite ? 'Remove from favorites' : 'Add to favorites'}
+                aria-label={item.favorite ? `Remove ${item.title} from favorites` : `Favorite ${item.title}`}
+                aria-pressed={item.favorite}
               >
                 <Star className={cn('h-3.5 w-3.5', item.favorite && 'fill-amber-500')} />
               </Button>
 
-              {/* Actions menu */}
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button variant="ghost" size="icon" className="h-7 w-7 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <MoreVertical className="h-3.5 w-3.5" />
-                    </Button>
-                  }
-                />
-                <DropdownMenuContent align="end">
-                  {onEdit && (
-                    <DropdownMenuItem onClick={() => onEdit(item)}>
-                      <FileText className="mr-2 h-4 w-4" />
-                      Edit
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem onClick={() => onToggleArchive(item.id, !item.archived)}>
-                    {item.archived
-                      ? <><ArchiveRestore className="mr-2 h-4 w-4" /> Restore</>
-                      : <><Archive className="mr-2 h-4 w-4" /> Archive</>
-                    }
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={() => setShowDeleteConfirm(true)}
-                    className="text-destructive focus:text-destructive focus:bg-destructive/10"
-                  >
-                    <Trash2 className="mr-2 h-4 w-4" />
-                    Delete
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <CardActionsMenu
+                item={item}
+                onEdit={onEdit}
+                onToggleArchive={onToggleArchive}
+                onRequestDelete={onRequestDelete}
+              />
             </div>
           </div>
+
+          <h3 className="font-display font-semibold text-lg leading-snug tracking-tight line-clamp-2 mt-2 group-hover:text-primary transition-colors">
+            {item.title}
+          </h3>
         </CardHeader>
 
-        <CardContent className="pt-0 px-5 pb-5 flex-1 flex flex-col gap-3">
+        <CardContent className="pt-0 px-5 pb-4 flex-1 flex flex-col gap-3">
           {/* YouTube thumbnail */}
-          {item.type === 'youtube' && item.metadata?.thumbnail && (
-            <button
-              onClick={handleContentClick}
-              className="relative aspect-video rounded-md overflow-hidden bg-muted block w-full"
+          {item.type === 'youtube' && thumbnail && (
+            <a
+              href={externalUrl ?? '#'}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              aria-label={`Watch ${item.title} on YouTube`}
+              className="relative aspect-video rounded-xl overflow-hidden bg-muted block w-full group/thumb ring-1 ring-border/70"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={item.metadata.thumbnail} alt={item.title} className="w-full h-full object-cover" />
-              <div className="absolute inset-0 flex items-center justify-center bg-black/30 hover:bg-black/20 transition-colors">
-                <Video className="h-10 w-10 text-white drop-shadow" />
+              <img
+                src={thumbnail}
+                alt={`Video thumbnail for ${item.title}`}
+                width={320}
+                height={180}
+                loading={index < 6 ? 'eager' : 'lazy'}
+                decoding="async"
+                className="w-full h-full object-cover transition-transform duration-300 group-hover/thumb:scale-103"
+              />
+              <div className="absolute inset-0 flex items-center justify-center bg-black/25 group-hover/thumb:bg-black/15 transition-colors">
+                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-background/90 text-rose-600 shadow-md transition-transform group-hover/thumb:scale-110">
+                  <Play className="h-5 w-5 fill-current ml-0.5" />
+                </span>
               </div>
-            </button>
+            </a>
           )}
 
-          {/* URL link */}
+          {/* URL card content */}
           {item.type === 'url' && (
-            <button
-              onClick={handleContentClick}
-              className="flex items-center gap-1.5 text-sm font-medium text-primary hover:underline w-full text-left mt-1"
+            <div
+              className="flex items-center justify-between gap-2 rounded-xl bg-secondary/70 border border-border/70 px-3 py-2"
+              onClick={(e) => e.stopPropagation()}
             >
-              <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{item.content}</span>
-            </button>
+              {externalUrl ? (
+                <a
+                  href={externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-2 text-xs font-mono text-primary hover:underline min-w-0 flex-1"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{domain || item.content}</span>
+                </a>
+              ) : (
+                <span className="text-xs font-mono text-muted-foreground truncate flex-1">
+                  {item.content}
+                </span>
+              )}
+              {externalUrl && (
+                <button
+                  type="button"
+                  onClick={handleCopyUrl}
+                  aria-label="Copy link"
+                  className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-background/80 transition-colors shrink-0"
+                >
+                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                </button>
+              )}
+            </div>
           )}
 
           {/* Note content */}
           {item.type === 'note' && (
-            <p className="text-sm line-clamp-3 text-muted-foreground leading-relaxed">{item.content}</p>
+            <p className="text-sm line-clamp-3 text-muted-foreground leading-relaxed text-pretty">
+              {item.content}
+            </p>
           )}
 
-          {/* Reminder */}
+          {/* Reminder content */}
           {item.type === 'reminder' && (
-            <div className="space-y-1">
-              <p className="text-sm text-muted-foreground line-clamp-2">{item.content}</p>
-              {item.reminderDate && (
-                <Badge variant="outline" className="text-xs type-pill-reminder border-0">
-                  <Bell className="h-3 w-3 mr-1" />
-                  {format(toDate(item.reminderDate), 'MMM d, yyyy')}
-                </Badge>
+            <div className="space-y-2.5">
+              {item.content && (
+                <p className="text-sm text-muted-foreground line-clamp-2 leading-relaxed">
+                  {item.content}
+                </p>
               )}
+              <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                {reminderStatus && (
+                  <Badge
+                    variant="outline"
+                    className={cn('text-[11px] font-medium border', REMINDER_BADGE_STYLES[reminderStatus])}
+                  >
+                    <Bell className="h-3 w-3 mr-1" />
+                    {REMINDER_STATUS_LABEL[reminderStatus]}
+                    {item.reminderDate ? ` · ${format(toDate(item.reminderDate), 'MMM d')}` : ''}
+                  </Badge>
+                )}
+                {item.reminderEmail && (
+                  <span
+                    className="inline-flex items-center gap-1 text-[11px] text-muted-foreground px-1.5 py-0.5 rounded bg-muted/70"
+                    title={item.reminderEmail}
+                  >
+                    <Mail className="h-3 w-3" />
+                  </span>
+                )}
+                {item.reminderPhone && (
+                  <span
+                    className="inline-flex items-center gap-1 text-[11px] text-muted-foreground px-1.5 py-0.5 rounded bg-muted/70"
+                    title={item.reminderPhone}
+                  >
+                    <Phone className="h-3 w-3" />
+                  </span>
+                )}
+                {(item.reminderEmail || item.reminderPhone) && !item.reminderSent && onSendReminder && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    disabled={sending}
+                    onClick={handleSendReminder}
+                    className="ml-auto h-6 text-[11px] gap-1"
+                  >
+                    <Send className="h-3 w-3" />
+                    {sending ? 'Sending…' : 'Send now'}
+                  </Button>
+                )}
+              </div>
             </div>
           )}
 
           {/* Tags */}
           {item.tags.length > 0 && (
-            <div className="flex flex-wrap gap-1 mt-auto pt-1">
-              {item.tags.map((tag) => (
-                <Badge key={tag} variant="secondary" className="text-xs px-1.5 py-0">
-                  {tag}
-                </Badge>
+            <div
+              className="flex flex-wrap gap-1.5 mt-auto pt-1"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {item.tags.slice(0, 4).map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => onTagClick?.(tag)}
+                  className="inline-flex items-center rounded-md bg-secondary/80 px-2 py-0.5 text-[11px] font-medium text-secondary-foreground hover:bg-primary/15 hover:text-primary transition-colors"
+                >
+                  #{tag}
+                </button>
               ))}
+              {item.tags.length > 4 && (
+                <span className="text-[11px] text-muted-foreground self-center font-mono">
+                  +{item.tags.length - 4}
+                </span>
+              )}
             </div>
           )}
         </CardContent>
       </Card>
+    </article>
+  );
+});
 
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete item?</DialogTitle>
-            <DialogDescription>
-              &quot;{item.title}&quot; will be permanently deleted. This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowDeleteConfirm(false)} disabled={deleting}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={handleDelete} disabled={deleting}>
-              {deleting ? 'Deleting…' : 'Delete'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+function CardActionsMenu({
+  item,
+  onEdit,
+  onToggleArchive,
+  onRequestDelete,
+}: {
+  item: Item;
+  onEdit?: (item: Item) => void;
+  onToggleArchive: (id: string, archived: boolean) => void;
+  onRequestDelete: (item: Item) => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={`More actions for ${item.title}`}
+            className="h-7 w-7 rounded-lg opacity-70 sm:opacity-50 group-hover:opacity-100 group-focus-within:opacity-100 text-muted-foreground hover:text-foreground transition-opacity"
+          >
+            <MoreVertical className="h-3.5 w-3.5" />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end" className="w-40">
+        {onEdit && (
+          <DropdownMenuItem onClick={() => onEdit(item)}>
+            <Pencil className="mr-2 h-4 w-4" />
+            Edit
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onClick={() => onToggleArchive(item.id, !item.archived)}>
+          {item.archived ? (
+            <>
+              <ArchiveRestore className="mr-2 h-4 w-4" />
+              Restore
+            </>
+          ) : (
+            <>
+              <Archive className="mr-2 h-4 w-4" />
+              Archive
+            </>
+          )}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          variant="destructive"
+          onClick={() => onRequestDelete(item)}
+        >
+          <Trash2 className="mr-2 h-4 w-4" />
+          Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

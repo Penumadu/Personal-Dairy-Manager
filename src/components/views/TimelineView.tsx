@@ -1,78 +1,128 @@
 'use client';
 
+import { useMemo } from 'react';
 import { Item } from '@/types';
 import { ItemCard } from '@/components/items/ItemCard';
-import { format } from 'date-fns';
-import { Separator } from '@/components/ui/separator';
+import { format, isToday, isYesterday } from 'date-fns';
 import { Clock } from 'lucide-react';
+import { formatDayKey, toDate } from '@/lib/items';
 
 interface TimelineViewProps {
   items: Item[];
+  onOpenDetail?: (item: Item) => void;
   onEdit?: (item: Item) => void;
-  onDelete: (id: string) => void;
+  onRequestDelete: (item: Item) => void;
   onToggleFavorite: (id: string, favorite: boolean) => void;
   onToggleArchive: (id: string, archived: boolean) => void;
+  onTagClick?: (tag: string) => void;
+  onSendReminder?: (item: Item) => Promise<void>;
 }
 
-/** Safely convert Firestore Timestamp or JS Date to JS Date */
-function toDate(value: unknown): Date {
-  if (!value) return new Date();
-  if (value instanceof Date) return value;
-  if (typeof (value as { toDate?: () => Date }).toDate === 'function') {
-    return (value as { toDate: () => Date }).toDate();
+function getTimelineDateHeading(dateKey: string): { primary: string; secondary: string } {
+  const date = new Date(`${dateKey}T12:00:00`);
+  if (isToday(date)) {
+    return { primary: 'Today', secondary: format(date, 'EEEE, MMMM d') };
   }
-  return new Date();
+  if (isYesterday(date)) {
+    return { primary: 'Yesterday', secondary: format(date, 'EEEE, MMMM d') };
+  }
+  return {
+    primary: format(date, 'MMMM d, yyyy'),
+    secondary: format(date, 'EEEE'),
+  };
 }
 
-export function TimelineView({ items, onEdit, onDelete, onToggleFavorite, onToggleArchive }: TimelineViewProps) {
+export function TimelineView({
+  items,
+  onOpenDetail,
+  onEdit,
+  onRequestDelete,
+  onToggleFavorite,
+  onToggleArchive,
+  onTagClick,
+  onSendReminder,
+}: TimelineViewProps) {
+  const groupedSections = useMemo(() => {
+    const groups = new Map<string, Item[]>();
+    for (const item of items) {
+      const key = formatDayKey(toDate(item.createdAt));
+      const existing = groups.get(key);
+      if (existing) {
+        existing.push(item);
+      } else {
+        groups.set(key, [item]);
+      }
+    }
+    const sorted = Array.from(groups.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+    const sections: { dateKey: string; dayItems: Item[]; startIndex: number }[] = [];
+    let offset = 0;
+    for (const [dateKey, dayItems] of sorted) {
+      sections.push({ dateKey, dayItems, startIndex: offset });
+      offset += dayItems.length;
+    }
+    return sections;
+  }, [items]);
+
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 text-center animate-in-up">
-        <div className="h-16 w-16 rounded-2xl bg-muted flex items-center justify-center mb-4">
-          <Clock className="h-8 w-8 text-muted-foreground" />
+      <div className="flex flex-col items-center justify-center py-20 text-center rounded-2xl border border-dashed border-border bg-card/50">
+        <div className="h-14 w-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mb-4">
+          <Clock className="h-7 w-7" />
         </div>
-        <p className="text-muted-foreground text-sm">No items in the timeline yet.</p>
+        <h2 className="font-display text-xl font-semibold tracking-tight">No timeline entries</h2>
+        <p className="text-muted-foreground text-sm mt-1">
+          Entries appear chronologically here as you capture them.
+        </p>
       </div>
     );
   }
 
-  // Group items by date using safe date conversion
-  const groupedItems = items.reduce<Record<string, Item[]>>((acc, item) => {
-    const date = format(toDate(item.createdAt), 'yyyy-MM-dd');
-    if (!acc[date]) acc[date] = [];
-    acc[date].push(item);
-    return acc;
-  }, {});
-
-  const sortedDates = Object.keys(groupedItems).sort((a, b) => b.localeCompare(a));
-
   return (
-    <div className="space-y-8 animate-in-up">
-      {sortedDates.map((date) => (
-        <div key={date} className="space-y-4">
-          <div className="flex items-center gap-4">
-            <h3 className="text-sm font-semibold whitespace-nowrap text-muted-foreground uppercase tracking-wider">
-              {format(new Date(date + 'T12:00:00'), 'EEEE, MMMM d, yyyy')}
-            </h3>
-            <Separator className="flex-1" />
-            <span className="text-xs text-muted-foreground shrink-0">
-              {groupedItems[date].length} item{groupedItems[date].length !== 1 ? 's' : ''}
-            </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 cards-grid">
-            {groupedItems[date].map((item) => (
-              <ItemCard
-                key={item.id}
-                item={item}
-                onEdit={onEdit}
-                onDelete={onDelete}
-                onToggleFavorite={onToggleFavorite}
-                onToggleArchive={onToggleArchive}
-              />
-            ))}
-          </div>
-        </div>
-      ))}
+    <div className="relative pl-6 sm:pl-8 space-y-10 border-l-2 border-border/80 ml-2.5 sm:ml-3 card-enter">
+      {groupedSections.map(({ dateKey, dayItems, startIndex }) => {
+        const heading = getTimelineDateHeading(dateKey);
+
+        return (
+          <section key={dateKey} className="relative space-y-4">
+            {/* Timeline dot */}
+            <span
+              aria-hidden="true"
+              className="absolute -left-[31px] sm:-left-[39px] top-1.5 h-3.5 w-3.5 rounded-full bg-primary ring-4 ring-background"
+            />
+
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1">
+              <div className="flex items-baseline gap-2.5">
+                <h2 className="font-display text-xl font-semibold tracking-tight">
+                  {heading.primary}
+                </h2>
+                <span className="text-xs text-muted-foreground font-medium">
+                  {heading.secondary}
+                </span>
+              </div>
+              <span className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground">
+                {dayItems.length} {dayItems.length === 1 ? 'entry' : 'entries'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {dayItems.map((item, idx) => (
+                <ItemCard
+                  key={item.id}
+                  item={item}
+                  index={startIndex + idx}
+                  onOpenDetail={onOpenDetail}
+                  onEdit={onEdit}
+                  onRequestDelete={onRequestDelete}
+                  onToggleFavorite={onToggleFavorite}
+                  onToggleArchive={onToggleArchive}
+                  onTagClick={onTagClick}
+                  onSendReminder={onSendReminder}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }

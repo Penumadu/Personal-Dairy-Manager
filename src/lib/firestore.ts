@@ -4,15 +4,19 @@ import {
   addDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
   getDoc,
   getDocs,
+  onSnapshot,
   query,
   where,
   Timestamp,
   QueryConstraint,
+  Unsubscribe,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { Item, ItemFormData, ItemType } from '@/types';
+import { toDate } from './items';
 
 const ITEMS_COLLECTION = 'items';
 
@@ -21,25 +25,60 @@ function getDb() {
   return db;
 }
 
+function sortItemsDesc(items: Item[]): Item[] {
+  return items.sort((a, b) => toDate(b.createdAt).getTime() - toDate(a.createdAt).getTime());
+}
+
+/** Subscribe to all items for a user in real time (latency-compensated via Firestore cache) */
+export function subscribeToItems(
+  userId: string,
+  onData: (items: Item[]) => void,
+  onError: (error: Error) => void
+): Unsubscribe {
+  const firestore = getDb();
+  const itemsRef = collection(firestore, `users/${userId}/${ITEMS_COLLECTION}`);
+  return onSnapshot(
+    itemsRef,
+    (snapshot) => {
+      const items = snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as Item));
+      onData(sortItemsDesc(items));
+    },
+    (error) => {
+      onError(error);
+    }
+  );
+}
+
 export async function createItem(userId: string, data: ItemFormData): Promise<string> {
   const firestore = getDb();
   const itemsRef = collection(firestore, `users/${userId}/${ITEMS_COLLECTION}`);
 
-  // Properly convert Date → Timestamp for reminderDate
-  const reminderDate = data.reminderDate instanceof Date
-    ? Timestamp.fromDate(data.reminderDate as unknown as Date)
-    : data.reminderDate ?? null;
+  const reminderDate =
+    data.reminderDate instanceof Date
+      ? Timestamp.fromDate(data.reminderDate as unknown as Date)
+      : data.reminderDate ?? null;
 
-  const docRef = await addDoc(itemsRef, {
-    ...data,
-    reminderDate,
+  const payload: Record<string, unknown> = {
+    type: data.type,
+    title: data.title,
+    content: data.content,
+    tags: data.tags ?? [],
     userId,
     favorite: false,
     archived: false,
     createdAt: Timestamp.now(),
     updatedAt: Timestamp.now(),
     reminderSent: false,
-  });
+  };
+
+  if (reminderDate) payload.reminderDate = reminderDate;
+  if (data.reminderPhone) payload.reminderPhone = data.reminderPhone;
+  if (data.reminderEmail) payload.reminderEmail = data.reminderEmail;
+  if (data.metadata && Object.keys(data.metadata).length > 0) {
+    payload.metadata = data.metadata;
+  }
+
+  const docRef = await addDoc(itemsRef, payload);
   return docRef.id;
 }
 
@@ -47,16 +86,19 @@ export async function updateItem(userId: string, itemId: string, data: Partial<I
   const firestore = getDb();
   const itemRef = doc(firestore, `users/${userId}/${ITEMS_COLLECTION}`, itemId);
 
-  // Properly convert Date → Timestamp if reminderDate is a plain Date
-  const payload = { ...data };
-  if (payload.reminderDate instanceof Date) {
-    payload.reminderDate = Timestamp.fromDate(payload.reminderDate as unknown as Date);
+  const payload: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (value === undefined) {
+      payload[key] = deleteField();
+    } else if (key === 'reminderDate' && value instanceof Date) {
+      payload[key] = Timestamp.fromDate(value);
+    } else {
+      payload[key] = value;
+    }
   }
 
-  await updateDoc(itemRef, {
-    ...payload,
-    updatedAt: Timestamp.now(),
-  });
+  payload.updatedAt = Timestamp.now();
+  await updateDoc(itemRef, payload);
 }
 
 export async function deleteItem(userId: string, itemId: string): Promise<void> {
@@ -73,13 +115,16 @@ export async function getItem(userId: string, itemId: string): Promise<Item | nu
   return { id: docSnap.id, ...docSnap.data() } as Item;
 }
 
-export async function getItems(userId: string, options?: {
-  type?: ItemType;
-  archived?: boolean;
-  favorite?: boolean;
-  search?: string;
-  tags?: string[];
-}): Promise<Item[]> {
+export async function getItems(
+  userId: string,
+  options?: {
+    type?: ItemType;
+    archived?: boolean;
+    favorite?: boolean;
+    search?: string;
+    tags?: string[];
+  }
+): Promise<Item[]> {
   const constraints: QueryConstraint[] = [];
 
   if (options?.type) {
@@ -97,28 +142,20 @@ export async function getItems(userId: string, options?: {
   const q = query(itemsRef, ...constraints);
   const snapshot = await getDocs(q);
 
-  let items = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Item));
-
-  // Sort by createdAt descending on client side (avoids composite index requirement)
-  items.sort((a, b) => {
-    const timeA = a.createdAt?.toDate?.()?.getTime() ?? 0;
-    const timeB = b.createdAt?.toDate?.()?.getTime() ?? 0;
-    return timeB - timeA;
-  });
+  let items = sortItemsDesc(snapshot.docs.map((d) => ({ id: d.id, ...d.data() } as Item)));
 
   if (options?.search) {
     const search = options.search.toLowerCase();
-    items = items.filter(item =>
-      item.title.toLowerCase().includes(search) ||
-      item.content.toLowerCase().includes(search) ||
-      item.tags.some(tag => tag.toLowerCase().includes(search))
+    items = items.filter(
+      (item) =>
+        item.title.toLowerCase().includes(search) ||
+        item.content.toLowerCase().includes(search) ||
+        item.tags.some((tag) => tag.toLowerCase().includes(search))
     );
   }
 
   if (options?.tags?.length) {
-    items = items.filter(item =>
-      options.tags!.some(tag => item.tags.includes(tag))
-    );
+    items = items.filter((item) => options.tags!.some((tag) => item.tags.includes(tag)));
   }
 
   return items;
