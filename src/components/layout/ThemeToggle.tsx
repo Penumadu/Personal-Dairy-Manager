@@ -20,7 +20,7 @@ export function ThemeToggle({ compact = false }: { compact?: boolean }) {
           <Button
             variant="ghost"
             size={compact ? 'icon' : 'sm'}
-            className={compact ? 'h-9 w-9 rounded-full' : 'h-8 gap-2 rounded-lg px-2.5 text-xs font-medium'}
+            className={compact ? 'relative h-9 w-9 rounded-full' : 'relative h-8 gap-2 rounded-lg px-2.5 text-xs font-medium'}
             aria-label="Change color theme"
           >
             <Sun className="h-4 w-4 rotate-0 scale-100 transition-transform dark:-rotate-90 dark:scale-0" />

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { AlertCircle, Eye, EyeOff } from 'lucide-react';
 import type { FirebaseError } from 'firebase/app';
 
@@ -92,13 +93,11 @@ export default function SignupPage() {
     >
       <div className="space-y-4">
         {configError && (
-          <div
-            role="alert"
-            className="flex items-start gap-2 p-3 text-sm text-destructive bg-destructive/10 border border-destructive/20 rounded-xl"
-          >
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <span>{configError}</span>
-          </div>
+          <Alert variant="destructive">
+            <AlertCircle className="h-4 w-4" />
+            <AlertTitle>Configuration Error</AlertTitle>
+            <AlertDescription>{configError}</AlertDescription>
+          </Alert>
         )}
 
         {error && (
@@ -159,11 +158,18 @@ export default function SignupPage() {
               id="signup-confirm-password"
               type={showPassword ? 'text' : 'password'}
               autoComplete="new-password"
+              aria-invalid={Boolean(confirmPassword && password !== confirmPassword)}
+              aria-describedby={confirmPassword && password !== confirmPassword ? 'signup-password-mismatch' : undefined}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               className="h-10 rounded-xl bg-card"
               required
             />
+            {confirmPassword && password !== confirmPassword && (
+              <p id="signup-password-mismatch" className="text-xs text-destructive">
+                Passwords do not match.
+              </p>
+            )}
           </div>
 
           <Button type="submit" className="w-full h-10 rounded-xl" disabled={loading || Boolean(configError)}>

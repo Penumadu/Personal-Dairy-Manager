@@ -3,11 +3,12 @@
 import { Item } from '@/types';
 import { ItemCard } from '@/components/items/ItemCard';
 import { Button } from '@/components/ui/button';
-import { BookOpen, Plus, RotateCcw } from 'lucide-react';
+import { BookOpen, Plus, RotateCcw, Star, Archive } from 'lucide-react';
 
 interface ListViewProps {
   items: Item[];
   layout?: 'grid' | 'compact';
+  section?: 'all' | 'favorites' | 'archived';
   hasActiveFilters?: boolean;
   onClearFilters?: () => void;
   onAddClick?: () => void;
@@ -23,6 +24,7 @@ interface ListViewProps {
 export function ListView({
   items,
   layout = 'grid',
+  section = 'all',
   hasActiveFilters = false,
   onClearFilters,
   onAddClick,
@@ -35,18 +37,33 @@ export function ListView({
   onSendReminder,
 }: ListViewProps) {
   if (items.length === 0) {
+    const EmptyIcon =
+      section === 'favorites' ? Star : section === 'archived' ? Archive : BookOpen;
+    const emptyTitle = hasActiveFilters
+      ? 'No matching entries'
+      : section === 'favorites'
+        ? 'No favorites yet'
+        : section === 'archived'
+          ? 'Archive is empty'
+          : 'Your archive is quiet';
+    const emptyDescription = hasActiveFilters
+      ? 'Try adjusting your search query, type filter, or selected tag.'
+      : section === 'favorites'
+        ? 'Star your most important notes, links, videos, or reminders to keep them close.'
+        : section === 'archived'
+          ? 'Entries you archive are tucked away here out of your active workspace.'
+          : 'Save your first note, link, YouTube video, or reminder to start building your personal vault.';
+
     return (
       <div className="flex flex-col items-center justify-center py-20 px-4 text-center rounded-2xl border border-dashed border-border bg-card/50">
         <div className="h-14 w-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mb-4">
-          <BookOpen className="h-7 w-7" />
+          <EmptyIcon className="h-7 w-7" />
         </div>
         <h2 className="font-display text-xl font-semibold tracking-tight">
-          {hasActiveFilters ? 'No matching entries' : 'Your archive is quiet'}
+          {emptyTitle}
         </h2>
         <p className="text-muted-foreground text-sm mt-1.5 max-w-sm">
-          {hasActiveFilters
-            ? 'Try adjusting your search query, type filter, or selected tag.'
-            : 'Save your first note, link, YouTube video, or reminder to start building your personal vault.'}
+          {emptyDescription}
         </p>
         <div className="mt-5 flex items-center gap-2">
           {hasActiveFilters && onClearFilters ? (
@@ -55,6 +72,7 @@ export function ListView({
               Reset filters
             </Button>
           ) : (
+            section === 'all' &&
             onAddClick && (
               <Button type="button" onClick={onAddClick} className="gap-1.5 rounded-xl">
                 <Plus className="h-4 w-4" />

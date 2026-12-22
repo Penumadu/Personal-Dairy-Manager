@@ -11,8 +11,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { format } from 'date-fns';
+import { toast } from 'sonner';
 import {
   Bell,
   Calendar,
@@ -49,6 +49,7 @@ interface ItemDetailDialogProps {
   onRequestDelete: (item: Item) => void;
   onToggleFavorite: (id: string, favorite: boolean) => void;
   onToggleArchive: (id: string, archived: boolean) => void;
+  onTagClick?: (tag: string) => void;
   onSendReminder?: (item: Item) => Promise<void>;
 }
 
@@ -67,6 +68,7 @@ export function ItemDetailDialog({
   onRequestDelete,
   onToggleFavorite,
   onToggleArchive,
+  onTagClick,
   onSendReminder,
 }: ItemDetailDialogProps) {
   const [copied, setCopied] = useState(false);
@@ -93,9 +95,10 @@ export function ItemDetailDialog({
     try {
       await navigator.clipboard.writeText(textToCopy);
       setCopied(true);
+      toast.success('Copied to clipboard');
       setTimeout(() => setCopied(false), 1600);
     } catch {
-      /* ignore */
+      toast.error('Could not copy to clipboard');
     }
   };
 
@@ -234,9 +237,17 @@ export function ItemDetailDialog({
           {item.tags.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {item.tags.map((tag) => (
-                <Badge key={tag} variant="secondary" className="text-xs font-medium">
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => {
+                    onTagClick?.(tag);
+                    onOpenChange(false);
+                  }}
+                  className="inline-flex items-center rounded-md bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground hover:bg-primary/15 hover:text-primary transition-colors cursor-pointer"
+                >
                   #{tag}
-                </Badge>
+                </button>
               ))}
             </div>
           )}

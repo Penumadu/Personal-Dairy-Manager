@@ -3,12 +3,17 @@
 import { useMemo } from 'react';
 import { Item } from '@/types';
 import { ItemCard } from '@/components/items/ItemCard';
+import { Button } from '@/components/ui/button';
 import { format, isToday, isYesterday } from 'date-fns';
-import { Clock } from 'lucide-react';
+import { Clock, Plus, RotateCcw } from 'lucide-react';
 import { formatDayKey, toDate } from '@/lib/items';
 
 interface TimelineViewProps {
   items: Item[];
+  sortOrder?: 'newest' | 'oldest' | 'title';
+  hasActiveFilters?: boolean;
+  onClearFilters?: () => void;
+  onAddClick?: () => void;
   onOpenDetail?: (item: Item) => void;
   onEdit?: (item: Item) => void;
   onRequestDelete: (item: Item) => void;
@@ -34,6 +39,10 @@ function getTimelineDateHeading(dateKey: string): { primary: string; secondary: 
 
 export function TimelineView({
   items,
+  sortOrder = 'newest',
+  hasActiveFilters = false,
+  onClearFilters,
+  onAddClick,
   onOpenDetail,
   onEdit,
   onRequestDelete,
@@ -53,7 +62,9 @@ export function TimelineView({
         groups.set(key, [item]);
       }
     }
-    const sorted = Array.from(groups.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+    const sorted = Array.from(groups.entries()).sort((a, b) =>
+      sortOrder === 'oldest' ? a[0].localeCompare(b[0]) : b[0].localeCompare(a[0])
+    );
     const sections: { dateKey: string; dayItems: Item[]; startIndex: number }[] = [];
     let offset = 0;
     for (const [dateKey, dayItems] of sorted) {
@@ -61,18 +72,37 @@ export function TimelineView({
       offset += dayItems.length;
     }
     return sections;
-  }, [items]);
+  }, [items, sortOrder]);
 
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 text-center rounded-2xl border border-dashed border-border bg-card/50">
+      <div className="flex flex-col items-center justify-center py-20 px-4 text-center rounded-2xl border border-dashed border-border bg-card/50">
         <div className="h-14 w-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mb-4">
           <Clock className="h-7 w-7" />
         </div>
-        <h2 className="font-display text-xl font-semibold tracking-tight">No timeline entries</h2>
-        <p className="text-muted-foreground text-sm mt-1">
-          Entries appear chronologically here as you capture them.
+        <h2 className="font-display text-xl font-semibold tracking-tight">
+          {hasActiveFilters ? 'No matching timeline entries' : 'No timeline entries'}
+        </h2>
+        <p className="text-muted-foreground text-sm mt-1.5 max-w-sm">
+          {hasActiveFilters
+            ? 'Try adjusting your search query, type filter, or selected tag.'
+            : 'Entries appear chronologically here as you capture them.'}
         </p>
+        <div className="mt-5 flex items-center gap-2">
+          {hasActiveFilters && onClearFilters ? (
+            <Button type="button" variant="outline" onClick={onClearFilters} className="gap-1.5 rounded-xl">
+              <RotateCcw className="h-4 w-4" />
+              Reset filters
+            </Button>
+          ) : (
+            onAddClick && (
+              <Button type="button" onClick={onAddClick} className="gap-1.5 rounded-xl">
+                <Plus className="h-4 w-4" />
+                Create your first entry
+              </Button>
+            )
+          )}
+        </div>
       </div>
     );
   }

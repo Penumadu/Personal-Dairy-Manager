@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { format } from 'date-fns';
+import { toast } from 'sonner';
 import {
   Link2,
   FileText,
@@ -122,9 +123,10 @@ export const ItemCard = memo(function ItemCard({
     try {
       await navigator.clipboard.writeText(externalUrl);
       setCopied(true);
+      toast.success('Link copied to clipboard');
       setTimeout(() => setCopied(false), 1600);
     } catch {
-      /* clipboard permission denied */
+      toast.error('Could not copy link');
     }
   };
 
@@ -139,22 +141,15 @@ export const ItemCard = memo(function ItemCard({
     }
   };
 
-  const handleCardKeyDown = (e: React.KeyboardEvent) => {
-    if (!onOpenDetail) return;
-    if (e.target !== e.currentTarget) return;
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      onOpenDetail(item);
-    }
-  };
-
   if (layout === 'compact') {
     return (
       <article
+        onClick={() => onOpenDetail?.(item)}
         className={cn(
           'group flex items-center gap-3 px-4 py-3 rounded-xl border bg-card card-hover border-l-4',
           meta.accentBorderClass,
           item.favorite && 'ring-1 ring-primary/35',
+          onOpenDetail && 'cursor-pointer',
           index >= 10 && 'card-deferred'
         )}
       >
@@ -166,8 +161,11 @@ export const ItemCard = memo(function ItemCard({
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
-              onClick={() => onOpenDetail?.(item)}
-              className="font-display font-semibold text-base tracking-tight truncate text-left hover:text-primary transition-colors"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenDetail?.(item);
+              }}
+              className="font-display font-semibold text-base tracking-tight truncate text-left hover:text-primary transition-colors cursor-pointer"
             >
               {item.title}
             </button>
@@ -176,17 +174,26 @@ export const ItemCard = memo(function ItemCard({
                 {domain}
               </span>
             )}
+            {item.type === 'reminder' && reminderStatus && (
+              <Badge
+                variant="outline"
+                className={cn('hidden sm:inline-flex text-[10px] font-medium border shrink-0', REMINDER_BADGE_STYLES[reminderStatus])}
+              >
+                {REMINDER_STATUS_LABEL[reminderStatus]}
+                {item.reminderDate ? ` · ${format(toDate(item.reminderDate), 'MMM d')}` : ''}
+              </Badge>
+            )}
           </div>
           <p className="text-xs text-muted-foreground truncate mt-0.5">{item.content}</p>
         </div>
 
-        <div className="hidden md:flex items-center gap-1.5 shrink-0">
+        <div className="hidden md:flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
           {item.tags.slice(0, 2).map((tag) => (
             <button
               key={tag}
               type="button"
               onClick={() => onTagClick?.(tag)}
-              className="text-[11px] px-2 py-0.5 rounded-md bg-secondary text-secondary-foreground hover:bg-primary/15 transition-colors"
+              className="text-[11px] px-2 py-0.5 rounded-md bg-secondary text-secondary-foreground hover:bg-primary/15 transition-colors cursor-pointer"
             >
               #{tag}
             </button>
@@ -200,7 +207,7 @@ export const ItemCard = memo(function ItemCard({
           {format(toDate(item.createdAt), 'MMM d')}
         </time>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
           {externalUrl && (
             <a
               href={externalUrl}
@@ -240,12 +247,8 @@ export const ItemCard = memo(function ItemCard({
   return (
     <article
       onClick={() => onOpenDetail?.(item)}
-      onKeyDown={handleCardKeyDown}
-      tabIndex={onOpenDetail ? 0 : undefined}
-      role={onOpenDetail ? 'button' : undefined}
-      aria-label={onOpenDetail ? `Open entry: ${item.title}` : undefined}
       className={cn(
-        'h-full outline-none rounded-2xl focus-visible:ring-2 focus-visible:ring-ring',
+        'h-full rounded-2xl',
         index >= 6 && 'card-deferred'
       )}
     >
@@ -302,8 +305,21 @@ export const ItemCard = memo(function ItemCard({
             </div>
           </div>
 
-          <h3 className="font-display font-semibold text-lg leading-snug tracking-tight line-clamp-2 mt-2 group-hover:text-primary transition-colors">
-            {item.title}
+          <h3 className="font-display font-semibold text-lg leading-snug tracking-tight mt-2">
+            {onOpenDetail ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenDetail(item);
+                }}
+                className="text-left line-clamp-2 group-hover:text-primary transition-colors cursor-pointer rounded-sm"
+              >
+                {item.title}
+              </button>
+            ) : (
+              <span className="line-clamp-2">{item.title}</span>
+            )}
           </h3>
         </CardHeader>
 

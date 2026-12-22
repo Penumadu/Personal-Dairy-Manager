@@ -101,6 +101,7 @@ function AddItemForm({
   });
   const [reminderPhone, setReminderPhone] = useState(editingItem?.reminderPhone ?? '');
   const [reminderEmail, setReminderEmail] = useState(editingItem?.reminderEmail ?? '');
+  const [datePopoverOpen, setDatePopoverOpen] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const youtubePreviewThumb = type === 'youtube' && content ? getYouTubeThumbnailUrl(content) : null;
@@ -139,17 +140,33 @@ function AddItemForm({
         }
       }
 
+      const pendingTag = tagInput.trim().replace(/^#/, '');
+      const finalTags =
+        pendingTag && !tags.includes(pendingTag) ? [...tags, pendingTag] : tags;
+
       const data: Partial<ItemFormData> = {
         type,
         title: title.trim(),
         content: content.trim(),
-        tags,
+        tags: finalTags,
       };
 
       if (type === 'reminder') {
-        if (reminderDate) data.reminderDate = Timestamp.fromDate(reminderDate);
-        if (reminderPhone.trim()) data.reminderPhone = reminderPhone.trim();
-        if (reminderEmail.trim()) data.reminderEmail = reminderEmail.trim();
+        if (reminderDate) {
+          data.reminderDate = Timestamp.fromDate(reminderDate);
+        } else if (isEditing) {
+          data.reminderDate = undefined;
+        }
+        if (reminderPhone.trim()) {
+          data.reminderPhone = reminderPhone.trim();
+        } else if (isEditing) {
+          data.reminderPhone = undefined;
+        }
+        if (reminderEmail.trim()) {
+          data.reminderEmail = reminderEmail.trim();
+        } else if (isEditing) {
+          data.reminderEmail = undefined;
+        }
       }
       if (Object.keys(metadata).length > 0) {
         data.metadata = metadata;
@@ -179,7 +196,7 @@ function AddItemForm({
         {/* Type Selector */}
         <div className="space-y-2">
           <Label>Entry Type</Label>
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {typeOptions.map((opt) => {
               const TypeIcon = opt.icon;
               const selected = type === opt.value;
@@ -338,8 +355,19 @@ function AddItemForm({
               <p className="text-sm font-semibold">Reminder Schedule & Delivery</p>
 
               <div className="space-y-1.5">
-                <Label htmlFor="reminder-date">Target Date</Label>
-                <Popover>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="reminder-date">Target Date</Label>
+                  {reminderDate && (
+                    <button
+                      type="button"
+                      onClick={() => setReminderDate(undefined)}
+                      className="text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                    >
+                      Clear date
+                    </button>
+                  )}
+                </div>
+                <Popover open={datePopoverOpen} onOpenChange={setDatePopoverOpen}>
                   <PopoverTrigger
                     render={
                       <Button
@@ -360,7 +388,10 @@ function AddItemForm({
                     <Calendar
                       mode="single"
                       selected={reminderDate}
-                      onSelect={setReminderDate}
+                      onSelect={(date) => {
+                        setReminderDate(date);
+                        setDatePopoverOpen(false);
+                      }}
                     />
                   </PopoverContent>
                 </Popover>

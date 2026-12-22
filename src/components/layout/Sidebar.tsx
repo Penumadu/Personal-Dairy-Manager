@@ -38,6 +38,7 @@ interface SidebarProps {
   onFilterType: (type: ItemType | 'all') => void;
   onSelectTag: (tag: string | null) => void;
   onAddClick: () => void;
+  onOpenDetail?: (item: Item) => void;
 }
 
 const LIBRARY_NAV = [
@@ -69,6 +70,7 @@ export function Sidebar({
   onFilterType,
   onSelectTag,
   onAddClick,
+  onOpenDetail,
 }: SidebarProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -256,9 +258,11 @@ export function Sidebar({
               {upcomingReminders.slice(0, 3).map((rem) => {
                 const status = getReminderStatus(rem);
                 return (
-                  <div
+                  <button
                     key={rem.id}
-                    className="p-2 rounded-lg bg-background/70 border border-border/80 text-xs space-y-0.5"
+                    type="button"
+                    onClick={() => onOpenDetail?.(rem)}
+                    className="w-full text-left p-2 rounded-lg bg-background/70 border border-border/80 hover:border-primary/40 hover:bg-background transition-colors text-xs space-y-0.5 cursor-pointer"
                   >
                     <p className="font-medium truncate">{rem.title}</p>
                     <p
@@ -274,7 +278,7 @@ export function Sidebar({
                       {status === 'overdue' ? 'Overdue · ' : status === 'today' ? 'Today · ' : ''}
                       {rem.reminderDate ? format(toDate(rem.reminderDate), 'MMM d') : 'No date'}
                     </p>
-                  </div>
+                  </button>
                 );
               })}
             </div>

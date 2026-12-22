@@ -79,6 +79,12 @@ const ItemDetailDialog = dynamic(
 
 type SortOption = 'newest' | 'oldest' | 'title';
 
+const SORT_LABELS: Record<SortOption, string> = {
+  newest: 'Newest first',
+  oldest: 'Oldest first',
+  title: 'Title (A–Z)',
+};
+
 function ViewSkeleton() {
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -171,7 +177,7 @@ export default function DashboardPage() {
         return;
       }
 
-      if (isEditable) return;
+      if (isEditable || e.metaKey || e.ctrlKey || e.altKey) return;
 
       if (e.key === '/') {
         e.preventDefault();
@@ -383,6 +389,7 @@ export default function DashboardPage() {
         onFilterType={setFilterType}
         onSelectTag={setSelectedTag}
         onAddClick={() => openNewDialog('note')}
+        onOpenDetail={handleOpenDetail}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
@@ -446,7 +453,7 @@ export default function DashboardPage() {
               <Button
                 type="button"
                 onClick={() => openNewDialog('note')}
-                className="hidden sm:inline-flex gap-1.5 rounded-xl px-4 h-9 shadow-2xs"
+                className="hidden lg:inline-flex gap-1.5 rounded-xl px-4 h-9 shadow-2xs"
               >
                 <Plus className="h-4 w-4" />
                 <span>Add Entry</span>
@@ -491,18 +498,22 @@ export default function DashboardPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <Select value={sortBy} onValueChange={(v) => setSortBy(v as SortOption)}>
+                  <Select
+                    items={SORT_LABELS}
+                    value={sortBy}
+                    onValueChange={(v) => setSortBy(v as SortOption)}
+                  >
                     <SelectTrigger
                       aria-label="Sort entries"
-                      className="h-10 w-[145px] rounded-xl bg-card border-border/90"
+                      className="data-[size=default]:h-10 w-[150px] rounded-xl bg-card border-border/90"
                     >
                       <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground mr-1.5" />
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="newest">Newest first</SelectItem>
-                      <SelectItem value="oldest">Oldest first</SelectItem>
-                      <SelectItem value="title">Title (A–Z)</SelectItem>
+                      <SelectItem value="newest">{SORT_LABELS.newest}</SelectItem>
+                      <SelectItem value="oldest">{SORT_LABELS.oldest}</SelectItem>
+                      <SelectItem value="title">{SORT_LABELS.title}</SelectItem>
                     </SelectContent>
                   </Select>
 
@@ -583,6 +594,37 @@ export default function DashboardPage() {
             </div>
           )}
 
+          {/* Active filter indicator for Calendar view */}
+          {!showToolbar && hasActiveFilters && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
+                <span className="font-medium text-foreground">Active filters:</span>
+                {filterType !== 'all' && (
+                  <span className="px-2 py-0.5 rounded-full bg-background border border-border text-foreground capitalize">
+                    {filterType}
+                  </span>
+                )}
+                {selectedTag && (
+                  <span className="px-2 py-0.5 rounded-full bg-background border border-border text-foreground">
+                    #{selectedTag}
+                  </span>
+                )}
+                {searchQuery.trim() && (
+                  <span className="px-2 py-0.5 rounded-full bg-background border border-border text-foreground">
+                    &ldquo;{searchQuery.trim()}&rdquo;
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="text-primary hover:underline font-medium cursor-pointer"
+              >
+                Reset filters
+              </button>
+            </div>
+          )}
+
           {/* Loading State */}
           {loading && <ViewSkeleton />}
 
@@ -593,6 +635,7 @@ export default function DashboardPage() {
                 <ListView
                   items={filteredItems}
                   layout={listLayout}
+                  section={isFavorites ? 'favorites' : isArchived ? 'archived' : 'all'}
                   hasActiveFilters={hasActiveFilters}
                   onClearFilters={handleClearFilters}
                   onAddClick={() => openNewDialog('note')}
@@ -609,6 +652,10 @@ export default function DashboardPage() {
               {viewMode === 'timeline' && !isFavorites && !isArchived && (
                 <TimelineView
                   items={filteredItems}
+                  sortOrder={sortBy}
+                  hasActiveFilters={hasActiveFilters}
+                  onClearFilters={handleClearFilters}
+                  onAddClick={() => openNewDialog('note')}
                   onOpenDetail={handleOpenDetail}
                   onEdit={handleEdit}
                   onRequestDelete={setPendingDelete}
@@ -662,6 +709,7 @@ export default function DashboardPage() {
           onRequestDelete={setPendingDelete}
           onToggleFavorite={toggleItemFavorite}
           onToggleArchive={toggleItemArchive}
+          onTagClick={setSelectedTag}
           onSendReminder={sendReminderNow}
         />
       )}
