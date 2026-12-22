@@ -24,8 +24,10 @@ function getSignupErrorMessage(err: unknown, fallback: string): string {
       return 'This email is already registered.';
     case 'auth/weak-password':
       return 'Password should be at least 6 characters.';
-    case 'auth/unauthorized-domain':
-      return 'Domain not authorized in Firebase Console.';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return `Domain "${host}" is not authorized in Firebase Console (Authentication → Settings → Authorized domains).`;
+    }
     case 'auth/popup-closed-by-user':
       return 'Google sign-in was cancelled.';
     default:

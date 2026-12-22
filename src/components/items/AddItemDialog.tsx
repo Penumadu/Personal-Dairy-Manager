@@ -13,7 +13,6 @@ import { CalendarIcon, X, Link2, FileText, Video, Bell, Globe } from 'lucide-rea
 import { format } from 'date-fns';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Timestamp } from 'firebase/firestore';
 import { cn } from '@/lib/utils';
 import {
   extractYouTubeId,
@@ -153,19 +152,19 @@ function AddItemForm({
 
       if (type === 'reminder') {
         if (reminderDate) {
-          data.reminderDate = Timestamp.fromDate(reminderDate);
+          data.reminderDate = reminderDate.toISOString();
         } else if (isEditing) {
-          data.reminderDate = undefined;
+          data.reminderDate = '';
         }
         if (reminderPhone.trim()) {
           data.reminderPhone = reminderPhone.trim();
         } else if (isEditing) {
-          data.reminderPhone = undefined;
+          data.reminderPhone = '';
         }
         if (reminderEmail.trim()) {
           data.reminderEmail = reminderEmail.trim();
         } else if (isEditing) {
-          data.reminderEmail = undefined;
+          data.reminderEmail = '';
         }
       }
       if (Object.keys(metadata).length > 0) {

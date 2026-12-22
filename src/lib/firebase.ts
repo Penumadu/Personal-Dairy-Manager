@@ -1,7 +1,5 @@
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '',
@@ -14,8 +12,11 @@ const firebaseConfig = {
 
 const isConfigValid = firebaseConfig.apiKey && firebaseConfig.projectId;
 
-const app = isConfigValid && getApps().length === 0 ? initializeApp(firebaseConfig) : getApps().length > 0 ? getApps()[0] : null;
+const app =
+  isConfigValid && getApps().length === 0
+    ? initializeApp(firebaseConfig)
+    : getApps().length > 0
+      ? getApps()[0]
+      : null;
 
 export const auth = app ? getAuth(app) : undefined;
-export const db = app ? getFirestore(app) : undefined;
-export const storage = app ? getStorage(app) : undefined;

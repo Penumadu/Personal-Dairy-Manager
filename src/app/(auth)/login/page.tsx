@@ -28,8 +28,10 @@ function getAuthErrorMessage(err: unknown, fallback: string): string {
       return 'Google sign-in was cancelled.';
     case 'auth/popup-blocked':
       return 'Popup was blocked by browser. Allow popups for this site.';
-    case 'auth/unauthorized-domain':
-      return 'Domain not authorized in Firebase Console.';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return `Domain "${host}" is not authorized in Firebase Console (Authentication → Settings → Authorized domains).`;
+    }
     case 'auth/operation-not-allowed':
       return 'Google sign-in is not enabled in Firebase Console.';
     case 'auth/network-request-failed':

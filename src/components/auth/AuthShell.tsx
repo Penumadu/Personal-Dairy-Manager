@@ -93,7 +93,7 @@ export function AuthShell({
         </div>
 
         <p className="text-xs text-muted-foreground">
-          Private by default · User-isolated Firebase storage
+          Private by default · User-isolated Cloudflare D1 storage
         </p>
       </div>
 

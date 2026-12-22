@@ -5,10 +5,13 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   GoogleAuthProvider,
   signOut,
   onAuthStateChanged,
 } from 'firebase/auth';
+import type { FirebaseError } from 'firebase/app';
 import { auth } from '@/lib/firebase';
 
 export function useAuth() {
@@ -23,6 +26,11 @@ export function useAuth() {
       if (!cancelled) setLoading(false);
       return;
     }
+
+    // Complete any pending redirect sign-in if popup was blocked
+    getRedirectResult(auth).catch((err) => {
+      console.error('Redirect sign-in error:', err);
+    });
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (!cancelled) {
@@ -52,15 +60,26 @@ export function useAuth() {
   const signInWithGoogle = async () => {
     if (!auth) throw new Error('Firebase not initialized');
     const provider = new GoogleAuthProvider();
-    // Add timeout to prevent hanging
-    const timeoutPromise = new Promise((_, reject) => {
-      setTimeout(() => reject(new Error('Google sign-in timeout')), 30000);
+    provider.setCustomParameters({ prompt: 'select_account' });
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error('Google sign-in timed out. Please try again.')), 30000);
     });
-    
-    return Promise.race([
-      signInWithPopup(auth, provider),
-      timeoutPromise
-    ]).then((result) => (result as UserCredential).user);
+
+    try {
+      const result = await Promise.race([
+        signInWithPopup(auth, provider),
+        timeoutPromise,
+      ]);
+      return (result as UserCredential).user;
+    } catch (err) {
+      const code = (err as FirebaseError)?.code;
+      if (code === 'auth/popup-blocked') {
+        await signInWithRedirect(auth, provider);
+        throw err;
+      }
+      throw err;
+    }
   };
 
   const logOut = async () => {

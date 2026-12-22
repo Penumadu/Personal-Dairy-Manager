@@ -12,5 +12,8 @@ export async function GET() {
     storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET ? 'SET' : 'MISSING',
     messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID ? 'SET' : 'MISSING',
     appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID ? 'SET' : 'MISSING',
+    cloudflareAccountId: process.env.CLOUDFLARE_ACCOUNT_ID ? 'SET' : 'MISSING',
+    cloudflareD1DatabaseId: process.env.CLOUDFLARE_D1_DATABASE_ID ? 'SET' : 'MISSING',
+    cloudflareApiToken: process.env.CLOUDFLARE_API_TOKEN ? 'SET' : 'MISSING',
   });
 }
